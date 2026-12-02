@@ -9,7 +9,7 @@ AttributeMacros:
   - FLUX_NO_UNIQUE_ADDRESS
 BreakBeforeConceptDeclarations: Always
 BreakConstructorInitializers: BeforeColon
-ColumnLimit: 100
+ColumnLimit: 80
 Cpp11BracedListStyle: true
 FixNamespaceComments: true
 ForEachMacros:

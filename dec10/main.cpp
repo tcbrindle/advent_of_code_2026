@@ -68,22 +68,23 @@ auto parse_input(std::string_view input) -> std::vector<grid_t>
         .to<std::vector>();
 }
 
-auto bfs_part1 = [](grid_t const& grid, pos_t const& start) -> int {
+// Computes the distance from any reachable position to its accessible shelter
+auto bfs_part1 = [](grid_t const& grid) -> aoc::hash_map<pos_t, int> {
     std::queue<pos_t> queue;
     aoc::hash_map<pos_t, int> dists;
 
-    queue.push(start);
-    dists[start] = 0;
+    for (pos_t pos : grid.positions()) {
+        if (grid[pos] == 'S') {
+            queue.push(pos);
+            dists[pos] = 0;
+        }
+    }
 
     while (!queue.empty()) {
         pos_t pos = queue.front();
         queue.pop();
 
         int dist = dists.at(pos);
-
-        if (grid[pos] == 'S') {
-            return dist;
-        }
 
         for (pos_t dir : directions) {
             pos_t next = pos + dir;
@@ -97,32 +98,22 @@ auto bfs_part1 = [](grid_t const& grid, pos_t const& start) -> int {
         }
     }
 
-    throw std::runtime_error("BFS: Could not reach goal");
+    return dists;
 };
 
 auto part1(std::vector<grid_t> const& grids) -> i64
 {
     return flux::ref(grids)
         .map([](grid_t const& grid) -> i64 {
-            return grid.positions()
-                .filter([&grid](pos_t pos) { return grid[pos] == '@'; })
-                .map([&grid](pos_t pos) -> i64 { return bfs_part1(grid, pos); })
+            return flux::from(bfs_part1(grid))
+                .filter([&grid](auto const& pair) {
+                    return grid[pair.first] == '@';
+                })
+                .map(&aoc::hash_map<pos_t, int>::value_type::second)
                 .sum();
         })
         .product();
 }
-
-auto compute_shortest_distances = [](grid_t const& grid) {
-    aoc::hash_map<pos_t, int> table;
-
-    for (pos_t pos : grid.positions()) {
-        if (grid[pos] != '#') {
-            table[pos] = bfs_part1(grid, pos);
-        }
-    }
-
-    return table;
-};
 
 auto get_neighbours_p2(grid_t const& grid, std::vector<pos_t> const& loc)
 {
@@ -177,7 +168,7 @@ auto a_star_part2(grid_t const& grid,
             return current_dist;
         }
 
-        for (const node_t next : get_neighbours_p2(grid, current_node)) {
+        for (const node_t& next : get_neighbours_p2(grid, current_node)) {
             int next_dist = current_dist + 1;
             if (auto iter = dist_map.find(next);
                 iter == dist_map.cend() || next_dist < iter->second) {
@@ -200,9 +191,7 @@ auto process_grid_p2 = [](grid_t const& grid) -> i64 {
                      .filter([&grid](pos_t pos) { return grid[pos] == '@'; })
                      .to<std::vector>();
 
-    auto dist_table = compute_shortest_distances(grid);
-
-    return a_star_part2(grid, dist_table, start);
+    return a_star_part2(grid, bfs_part1(grid), start);
 };
 
 auto part2(std::vector<grid_t> const& grids) -> i64

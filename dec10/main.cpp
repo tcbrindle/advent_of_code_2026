@@ -94,27 +94,37 @@ auto a_star(G const& graph, typename G::node_type start) -> a_star_result<G>
     using node_t = typename G::node_type;
     using cost_t = typename G::cost_type;
 
-    auto queue_cmp = [](std::pair<cost_t, node_t> const& lhs,
-                        std::pair<cost_t, node_t> const& rhs) {
-        return lhs.first > rhs.first;
+    struct state_t {
+        cost_t cost_from_start;
+        cost_t cost_to_end;
+        node_t node;
+
+        auto operator<=>(this state_t const& lhs, state_t const& rhs)
+        {
+            cost_t p1 = lhs.cost_from_start + lhs.cost_to_end;
+            cost_t p2 = rhs.cost_from_start + rhs.cost_to_end;
+
+            auto cmp = p2 <=> p1;
+            if (std::is_eq(cmp)) {
+                return rhs.cost_to_end <=> lhs.cost_to_end;
+            } else {
+                return cmp;
+            }
+        }
     };
 
-    using queue_t = std::priority_queue<std::pair<cost_t, node_t>,
-                                        std::vector<std::pair<cost_t, node_t>>,
-                                        decltype(queue_cmp)>;
+    using queue_t = std::priority_queue<state_t>;
     using cost_map_t = aoc::hash_map<node_t, cost_t>;
 
-    queue_t queue(queue_cmp);
+    queue_t queue;
     cost_map_t cost_map;
 
-    queue.push({0, start});
+    queue.push({0, 0, start});
     cost_map[start] = 0;
 
     while (!queue.empty()) {
-        node_t current = queue.top().second;
+        auto [current_cost, _, current] = queue.top();
         queue.pop();
-
-        cost_t current_cost = cost_map.at(current);
 
         if (graph.at_goal(current)) {
             return {std::move(current), std::move(current_cost)};
@@ -125,9 +135,8 @@ auto a_star(G const& graph, typename G::node_type start) -> a_star_result<G>
             if (auto iter = cost_map.find(next);
                 iter == cost_map.cend() || next_cost < iter->second) {
                 cost_map[next] = next_cost;
-                cost_t next_priority
-                    = next_cost + graph.estimated_cost_to_goal(next);
-                queue.push({next_priority, next});
+                queue.push(
+                    {next_cost, graph.estimated_cost_to_goal(next), next});
             }
         }
     }
@@ -135,45 +144,42 @@ auto a_star(G const& graph, typename G::node_type start) -> a_star_result<G>
     throw std::runtime_error("A*: could not find path to goal");
 };
 
-struct graph_p1 {
-    grid_t const& grid;
+auto bfs_part1 = [](grid_t const& grid, pos_t const& start) -> int {
+    std::queue<pos_t> queue;
+    aoc::hash_map<pos_t, int> dists;
 
-    using node_type = pos_t;
-    using cost_type = int;
+    queue.push(start);
+    dists[start] = 0;
 
-    constexpr auto get_neighbours(this graph_p1 const& self,
-                                  node_type const& pos)
-    {
-        return flux::ref(directions)
-            .map([pos](pos_t const& dir) { return pos + dir; })
-            .filter([&](pos_t const& pos) { return self.grid[pos] != '#'; });
+    while (!queue.empty()) {
+        pos_t pos = queue.front();
+        queue.pop();
+
+        int dist = dists.at(pos);
+
+        if (grid[pos] == 'S') {
+            return dist;
+        }
+
+        for (pos_t dir : directions) {
+            pos_t next = pos + dir;
+            if (grid[next] == '#') {
+                continue;
+            }
+            if (!dists.contains(next)) {
+                queue.push(next);
+                dists[next] = 1 + dist;
+            }
+        }
     }
 
-    static constexpr auto get_cost(node_type const&, node_type const&)
-        -> cost_type
-    {
-        return 1;
-    }
-
-    constexpr auto at_goal(this graph_p1 const& self, node_type const& pos)
-        -> bool
-    {
-        return self.grid[pos] == 'S';
-    }
-
-    static constexpr auto estimated_cost_to_goal(node_type const&) -> cost_type
-    {
-        return 0;
-    }
+    throw std::runtime_error("BFS: Could not reach goal");
 };
-static_assert(Graph<graph_p1>);
 
 auto process_grid_p1 = [](grid_t const& grid) -> i64 {
     return grid.positions()
         .filter([&grid](pos_t pos) { return grid[pos] == '@'; })
-        .map([&grid](pos_t pos) -> i64 {
-            return a_star(graph_p1(grid), pos).end_cost;
-        })
+        .map([&grid](pos_t pos) -> i64 { return bfs_part1(grid, pos); })
         .sum();
 };
 
@@ -182,31 +188,16 @@ auto part1(std::vector<grid_t> const& grids) -> i64
     return flux::ref(grids).map(process_grid_p1).product();
 }
 
-// Breadth-first search that returns the position of the
-// nearest/only 'S' reachable from `start`
-auto gimme_shelter(grid_t const& grid, pos_t start) -> pos_t
-{
-    std::queue<pos_t> queue;
-    queue.push(start);
-    aoc::hash_set<pos_t> visited;
+auto compute_shortest_distances = [](grid_t const& grid) {
+    aoc::hash_map<pos_t, int> table;
 
-    while (!queue.empty()) {
-        auto pos = queue.front();
-        queue.pop();
-
-        for (auto dir : directions) {
-            pos_t next = pos + dir;
-            if (grid[next] == 'S') {
-                return next;
-            } else if (grid[next] != '#') {
-                if (!visited.contains(next)) {
-                    visited.insert(pos);
-                    queue.push(next);
-                }
-            }
+    for (pos_t pos : grid.positions()) {
+        if (grid[pos] != '#') {
+            table[pos] = bfs_part1(grid, pos);
         }
     }
-    throw std::runtime_error("Could not find goal!");
+
+    return table;
 };
 
 struct graph_p2 {
@@ -236,22 +227,21 @@ struct graph_p2 {
     constexpr auto at_goal(this graph_p2 const& self, node_type const& loc)
         -> bool
     {
-        return loc == self.goal;
+        return flux::all(loc,
+                         [&](pos_t const& p) { return self.grid[p] == 'S'; });
     }
 
     constexpr auto estimated_cost_to_goal(this graph_p2 const& self,
                                           node_type const& loc) -> cost_type
     {
-        auto dist = [](pos_t const& a, pos_t const& b) {
-            return aoc::abs(a.x - b.x) + aoc::abs(a.y - b.y);
-        };
-        return flux::zip_map(dist, flux::ref(loc), flux::ref(self.goal))
+        return flux::ref(loc)
+            .map([&](pos_t const& p) { return self.dist_table.at(p); })
             .max()
-            .value();
+            .value_unchecked();
     }
 
     grid_t const& grid;
-    node_type const& goal;
+    aoc::hash_map<pos_t, cost_type> const& dist_table;
 };
 static_assert(Graph<graph_p2>);
 
@@ -260,12 +250,9 @@ auto process_grid_p2 = [](grid_t const& grid) -> i64 {
                      .filter([&grid](pos_t pos) { return grid[pos] == '@'; })
                      .to<std::vector>();
 
-    auto const shelters
-        = flux::ref(start)
-              .map([&](auto pos) { return gimme_shelter(grid, pos); })
-              .to<std::vector>();
+    auto dist_table = compute_shortest_distances(grid);
 
-    return a_star(graph_p2(grid, shelters), start).end_cost;
+    return a_star(graph_p2(grid, dist_table), start).end_cost;
 };
 
 auto part2(std::vector<grid_t> const& grids) -> i64
